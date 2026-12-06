@@ -9,9 +9,58 @@
 # For inquiries contact  george.drettakis@inria.fr
 #
 
-from setuptools import setup
-from torch.utils.cpp_extension import CUDAExtension, BuildExtension
 import os
+from pathlib import Path
+
+import torch
+from setuptools import setup
+
+
+def _candidate_cuda_homes(cuda_version: str) -> list[Path]:
+    major, _, minor = cuda_version.partition(".")
+    candidates: list[Path] = []
+
+    exact = Path(f"/usr/local/cuda-{major}.{minor}") if minor else None
+    if exact is not None:
+        candidates.append(exact)
+
+    candidates.extend(
+        sorted(
+            Path("/usr/local").glob(f"cuda-{major}.*"),
+            reverse=True,
+        )
+    )
+    candidates.append(Path(f"/usr/local/cuda-{major}"))
+    candidates.append(Path("/usr/local/cuda"))
+    return candidates
+
+
+def _configure_cuda_home() -> None:
+    if os.environ.get("CUDA_HOME") or os.environ.get("CUDA_PATH"):
+        return
+
+    cuda_version = getattr(torch.version, "cuda", None)
+    if not cuda_version:
+        return
+
+    for candidate in _candidate_cuda_homes(cuda_version):
+        if not candidate.exists():
+            continue
+        os.environ["CUDA_HOME"] = candidate.as_posix()
+        os.environ["CUDA_PATH"] = candidate.as_posix()
+        bin_path = (candidate / "bin").as_posix()
+        os.environ["PATH"] = (
+            bin_path
+            if not os.environ.get("PATH")
+            else f"{bin_path}:{os.environ['PATH']}"
+        )
+        break
+
+
+_configure_cuda_home()
+
+from torch.utils.cpp_extension import BuildExtension, CUDAExtension
+
 os.path.dirname(os.path.abspath(__file__))
 
 setup(
